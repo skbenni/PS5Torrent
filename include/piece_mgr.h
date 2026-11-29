@@ -4,103 +4,54 @@
 #include <stdint.h>
 #include <stddef.h>
 #include "sha1.h"
-#include "tracker.h"
 
-/**
- * State of a piece in the download process.
- */
-typedef enum {
-    PIECE_FREE,         // Not yet requested
-    PIECE_REQUESTED,    // Currently being downloaded
-    PIECE_COMPLETE,     // Downloaded and verified
-    PIECE_FAILED        // Download failed
-} piece_state_t;
+#define PM_BLOCK_SIZE 16384
 
-/**
- * A single piece metadata.
- */
+#define PM_PIECE_FREE     0
+#define PM_PIECE_REQUESTED 1
+#define PM_PIECE_COMPLETE 2
+
+typedef int (*piece_verify_cb)(size_t index, void *ctx);
+
 typedef struct {
-    uint32_t      index;       // Piece index
-    piece_state_t state;       // Current state
-    unsigned char hash[SHA1_DIGEST_SIZE]; // Expected SHA-1 hash
-    int           num_blocks;  // Total blocks in this piece (usually = 1)
-    int           blocks_done; // Blocks completed
-} piece_t;
-
-/**
- * Piece manager context.
- */
-typedef struct {
-    piece_t     *pieces;
-    size_t       num_pieces;
-    int64_t      piece_length;
-    int64_t      total_size;
-    size_t       num_complete;
-    size_t       num_failed;
-
-    // Bitfield of pieces we have (for HAVE messages)
-    unsigned char *bitfield;
-    size_t         bitfield_len;
-
-    // Verification
-    const unsigned char *expected_hashes; // From .torrent pieces field
+    unsigned char       *states;
+    uint32_t            *blocks_done;
+    uint32_t            *block_cursor;
+    size_t               num_pieces;
+    int64_t              piece_length;
+    int64_t              total_size;
+    size_t               num_complete;
+    size_t               blocks_per_piece;
+    unsigned char       *bitfield;
+    size_t               bitfield_len;
+    unsigned char       *inflight;
+    size_t               inflight_len;
+    uint32_t             cursor;
+    const unsigned char *expected_hashes;
 } piece_mgr_t;
 
-/**
- * Initialize piece manager.
- * @param pm             Piece manager to initialize
- * @param num_pieces     Total number of pieces
- * @param piece_length   Size of each piece (last may be smaller)
- * @param total_size     Total download size
- * @param expected_hashes Array of piece hashes (num_pieces * 20 bytes)
- */
 void piece_mgr_init(piece_mgr_t *pm, size_t num_pieces,
                     int64_t piece_length, int64_t total_size,
                     const unsigned char *expected_hashes);
-
-/**
- * Get the next piece to download (rarest/random first strategy).
- * @param pm       Piece manager
- * @param bitfield Peer's bitfield (NULL if unknown)
- * @param bf_len   Bitfield length
- * @return Piece index, or -1 if nothing to request
- */
-int piece_mgr_get_next(piece_mgr_t *pm,
-                       const unsigned char *bitfield,
-                       size_t bf_len);
-
-/**
- * Mark a piece as being requested.
- */
-void piece_mgr_request(piece_mgr_t *pm, size_t index);
-
-/**
- * Mark a piece as complete and verify its hash.
- * @param data     Downloaded piece data
- * @param data_len Length of piece data
- * @return 0 if hash matches, -1 if mismatch
- */
-int piece_mgr_complete(piece_mgr_t *pm, size_t index,
-                       const unsigned char *data, size_t data_len);
-
-/**
- * Mark a piece as failed (can be retried).
- */
-void piece_mgr_failed(piece_mgr_t *pm, size_t index);
-
-/**
- * Check if all pieces are downloaded.
- */
+int piece_mgr_restore(piece_mgr_t *pm, const unsigned char *bitfield,
+                      size_t bitfield_len);
+int piece_mgr_verify_all(piece_mgr_t *pm, piece_verify_cb cb, void *ctx);
+int piece_mgr_find_block(piece_mgr_t *pm, const unsigned char *peer_bf,
+                         size_t peer_bf_len, uint32_t *index,
+                         uint32_t *begin, uint32_t *len);
+int piece_mgr_reserve(piece_mgr_t *pm, uint32_t index,
+                      uint32_t begin, uint32_t len);
+void piece_mgr_release(piece_mgr_t *pm, uint32_t index,
+                       uint32_t begin, uint32_t len);
+int piece_mgr_block(piece_mgr_t *pm, uint32_t index,
+                    uint32_t begin, uint32_t len,
+                    piece_verify_cb cb, void *ctx);
+void piece_mgr_clear_piece(piece_mgr_t *pm, uint32_t index);
+size_t piece_mgr_piece_size(const piece_mgr_t *pm, size_t index);
+const unsigned char *piece_mgr_bitfield(const piece_mgr_t *pm);
+size_t piece_mgr_bitfield_len(const piece_mgr_t *pm);
 int piece_mgr_is_done(const piece_mgr_t *pm);
-
-/**
- * Get download progress (0.0 to 1.0).
- */
 float piece_mgr_progress(const piece_mgr_t *pm);
-
-/**
- * Clean up piece manager resources.
- */
 void piece_mgr_destroy(piece_mgr_t *pm);
 
-#endif /* PS5TORRENT_PIECE_MGR_H */
+#endif

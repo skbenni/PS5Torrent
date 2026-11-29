@@ -6,13 +6,32 @@ on:
   workflow_dispatch:
 
 jobs:
+  host-tests:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build and run host tests
+        run: |
+          gcc -std=gnu11 -Wall -Wextra -Wno-unused-parameter -Iinclude \
+            tests/host_tests.c src/sha1.c src/torrent.c src/piece_mgr.c \
+            src/file_io.c src/resume.c -o /tmp/ps5torrent_host_tests
+          /tmp/ps5torrent_host_tests
+
+      - name: Syntax-check networking modules
+        run: |
+          gcc -std=gnu11 -Wall -Wextra -Wno-unused-parameter -Iinclude \
+            -fsyntax-only src/net_utils.c src/tracker.c src/peer_wire.c \
+            src/http_server.c src/torrent_mgr.c
+
   build:
     runs-on: ubuntu-24.04
     env:
       PS5_PAYLOAD_SDK: /tmp/ps5-payload-sdk
       LLVM_CONFIG: /usr/bin/llvm-config-18
-      SDK_VERSION: v0.41
-      SDK_SHA256: ebfb0acb5260511951a80e17db41650c62d20a8caf8659a230b928dc85005984
+      SDK_VERSION: v0.45
+      SDK_SHA256: 5fac64093d0e3e69f2584ce7935f24f703f622d9681f1495c85b9f00d1291a2c
 
     steps:
       - name: Checkout

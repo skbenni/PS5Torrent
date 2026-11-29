@@ -72,6 +72,9 @@ int net_recv_some(int sock, void *buf, size_t len);
  */
 int net_set_timeout(int sock, int timeout_sec);
 
+int net_set_nonblocking(int sock);
+int net_tune_socket(int sock);
+
 /**
  * Close a socket.
  */
