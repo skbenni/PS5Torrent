@@ -40,6 +40,7 @@
 #include "ps5_jailbreak.h"
 #include "ps5_browser.h"
 #include "web_content.h"
+#include "resume.h"
 
 static int etahen_jailbreak_active = 0;
 
@@ -226,17 +227,7 @@ static http_response_t *handle_api_upload(const http_request_t *req)
     /* Try multipart form data */
     if (!http_get_upload(req->body, req->body_len, "torrent",
                          &file_data, &file_len, filename, sizeof(filename))) {
-        /* Try URL-encoded form */
-        char data_b64[HTTP_MAX_BODY] = {0};
-        http_get_param(req->body, "torrent_data", data_b64, sizeof(data_b64));
         http_get_param(req->body, "path", path, sizeof(path));
-
-        if (!data_b64[0]) {
-            return http_response_new(400, "application/json",
-                "{\"success\":false,\"error\":\"No torrent file found\"}", 51);
-        }
-
-        /* Base64 decode not implemented in this simple version */
         return http_response_new(400, "application/json",
             "{\"success\":false,\"error\":\"Use multipart upload instead\"}", 56);
     }
@@ -325,6 +316,8 @@ static http_response_t *handle_api_action(const http_request_t *req)
     } else if (strcmp(action, "remove") == 0) {
         torrent_mgr_remove(id);
         result = 0;
+    } else if (strcmp(action, "recheck") == 0) {
+        result = torrent_mgr_recheck(id);
     }
 
     if (result == 0) {
@@ -380,12 +373,14 @@ static http_response_t *handle_api_paths(const http_request_t *req)
  */
 static http_response_t *handle_api_status(const http_request_t *req)
 {
-    char resp[512];
+    char resp[768];
+    char escaped_dir[256] = {0};
+    json_escape_text(resume_dir(), escaped_dir, sizeof(escaped_dir));
     int n = snprintf(resp, sizeof(resp),
-        "{\"status\":\"running\",\"version\":\"2.0\",\"jailbroken\":%s,"
-        "\"torrents\":%d,\"capacity\":%d}",
+        "{\"status\":\"running\",\"version\":\"2.1\",\"jailbroken\":%s,"
+        "\"torrents\":%d,\"capacity\":%d,\"resume_dir\":\"%s\"}",
         etahen_jailbreak_active ? "true" : "false",
-        torrent_mgr_count(), torrent_mgr_capacity());
+        torrent_mgr_count(), torrent_mgr_capacity(), escaped_dir);
     return http_response_new(200, "application/json", resp, (size_t)n);
 }
 
@@ -575,19 +570,21 @@ int main(void)
     /* Main event loop */
     uint64_t last_status = 0;
     int running = 1;
+    int active = 0;
 
     while (running) {
         uint64_t now = get_time_ms();
 
-        /* Poll HTTP server (5ms timeout - quick check) */
-        int ret = http_server_poll(5);
+        /* Poll HTTP server (short timeout while downloading) */
+        int ret = http_server_poll(active > 0 ? 1 : 5);
         if (ret < 0) {
             ui_error("HTTP server error, shutting down...");
             break;
         }
 
         /* Tick torrent manager */
-        int active = torrent_mgr_tick();
+        active = torrent_mgr_tick();
+
 
         /* Print status every 5 seconds */
         if (now - last_status > 5000) {
@@ -598,8 +595,7 @@ int main(void)
             }
         }
 
-        /* Small delay to prevent busy-waiting */
-        usleep(10000); // 10ms
+        usleep(active > 0 ? 1000 : 10000);
     }
 
     /* Cleanup */

@@ -43,7 +43,8 @@ SRCS = src/main.c \
        src/torrent_mgr.c \
        src/storage_paths.c \
        src/ps5_jailbreak.c \
-       src/ps5_browser.c
+       src/ps5_browser.c \
+       src/resume.c
 
 # Object files
 OBJS = $(SRCS:.c=.o)
@@ -52,7 +53,7 @@ OBJS = $(SRCS:.c=.o)
 INCLUDES = -Iinclude
 
 # Compiler flags
-CFLAGS = -O2 \
+CFLAGS = -O3 -pipe \
          -Wall -Wextra \
          -Wno-missing-braces \
          -Wno-unused-parameter

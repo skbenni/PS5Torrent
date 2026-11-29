@@ -12,7 +12,7 @@
 /**
  * Maximum request body size (for file uploads etc.).
  */
-#define HTTP_MAX_BODY (1024 * 1024)  // 1MB
+#define HTTP_MAX_BODY (8 * 1024 * 1024)
 
 /**
  * HTTP request types.
