@@ -256,6 +256,19 @@ int torrent_mgr_add_magnet(const char *magnet_uri, const char *save_path)
         info_hash[i] = (unsigned char)strtol(byte, NULL, 16);
     }
 
+    const char *state_dir = resume_dir();
+    if (state_dir && state_dir[0]) {
+        char cached_path[600];
+        snprintf(cached_path, sizeof(cached_path), "%s/%s.torrent",
+                 state_dir, hash_str);
+        torrent_t *cached = torrent_parse_file(cached_path);
+        if (cached) {
+            int idx = torrent_mgr_add(cached, save_path, 1, magnet_uri);
+            if (idx < 0) torrent_free(cached);
+            return idx;
+        }
+    }
+
     char display_name[256] = {0};
     const char *dn = strstr(magnet_uri, "dn=");
     if (dn) {
