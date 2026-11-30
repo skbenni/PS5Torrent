@@ -80,6 +80,27 @@ static uint64_t get_be64(const unsigned char *p)
     return ((uint64_t)get_be32(p) << 32) | (uint64_t)get_be32(p + 4);
 }
 
+static int resolve_tracker_host(const char *host, uint32_t *addr_out)
+{
+    static const struct {
+        const char *name;
+        const char *ip;
+    } known[] = {
+        {"tracker.opentrackr.org", "93.158.213.92"},
+        {"open.stealth.si", "151.242.104.187"},
+        {"tracker.torrent.eu.org", "89.234.156.205"},
+        {"explodie.org", "23.157.120.14"},
+        {"tracker-udp.gbitt.info", "109.201.134.183"},
+        {"tracker1.bt.moack.co.kr", "156.234.201.18"},
+        {"tracker.internetwarriors.net", "138.186.10.167"}
+    };
+    for (size_t i = 0; i < sizeof(known) / sizeof(known[0]); i++) {
+        if (strcmp(host, known[i].name) == 0)
+            return inet_pton(AF_INET, known[i].ip, addr_out) == 1 ? 0 : -1;
+    }
+    return net_resolve(host, addr_out);
+}
+
 static int wait_for_udp(int sock, int timeout_ms)
 {
     fd_set rfds;
@@ -114,7 +135,7 @@ static tracker_response_t *tracker_announce_udp(const char *tracker_url,
     if (port <= 0 || port > 65535) return NULL;
 
     uint32_t addr;
-    if (net_resolve(host, &addr) < 0) return NULL;
+    if (resolve_tracker_host(host, &addr) < 0) return NULL;
 
     int sock = socket(AF_INET, SOCK_DGRAM, 0);
     if (sock < 0) return NULL;
@@ -138,7 +159,7 @@ static tracker_response_t *tracker_announce_udp(const char *tracker_url,
         net_close(sock);
         return NULL;
     }
-    int ready = wait_for_udp(sock, 2000);
+    int ready = wait_for_udp(sock, 1000);
     if (ready <= 0) {
         net_close(sock);
         return NULL;
@@ -172,7 +193,7 @@ static tracker_response_t *tracker_announce_udp(const char *tracker_url,
         net_close(sock);
         return NULL;
     }
-    ready = wait_for_udp(sock, 2000);
+    ready = wait_for_udp(sock, 1000);
     if (ready <= 0) {
         net_close(sock);
         return NULL;
@@ -288,7 +309,7 @@ tracker_response_t *tracker_announce(const char *tracker_url,
     if (sock < 0) return NULL;
 
     /* Set timeout */
-    net_set_timeout(sock, 30);
+    net_set_timeout(sock, 5);
 
     /* Send HTTP request */
     if (net_send_all(sock, request, (size_t)req_len) < 0) {
