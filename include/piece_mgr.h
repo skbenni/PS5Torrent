@@ -25,6 +25,7 @@ typedef struct {
     unsigned char       *bitfield;
     size_t               bitfield_len;
     unsigned char       *inflight;
+    unsigned char       *received;
     size_t               inflight_len;
     uint32_t             cursor;
     const unsigned char *expected_hashes;

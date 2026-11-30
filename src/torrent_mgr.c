@@ -160,9 +160,10 @@ static int load_torrent_state(managed_torrent_t *mt)
 
     mt->resumed = 1;
     piece_mgr_restore(&mt->piece_mgr, bitfield, bf_len);
-    uint64_t from_bitfield = downloaded_from_bitfield(mt);
-    mt->downloaded = downloaded > from_bitfield ? downloaded : from_bitfield;
+    mt->downloaded = downloaded_from_bitfield(mt);
     mt->uploaded = 0;
+    mt->progress = piece_mgr_progress(&mt->piece_mgr);
+    (void)downloaded;
     return state;
 }
 
@@ -810,6 +811,11 @@ int torrent_mgr_tick(void)
         }
 
         mt->progress = piece_mgr_progress(&mt->piece_mgr);
+        if (mt->total_size > 0) {
+            float byte_progress = (float)((double)mt->downloaded /
+                                          (double)mt->total_size);
+            if (byte_progress > mt->progress) mt->progress = byte_progress;
+        }
 
         uint64_t elapsed = now > mt->last_speed_calc
                          ? now - mt->last_speed_calc : 0;

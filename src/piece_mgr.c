@@ -44,9 +44,10 @@ void piece_mgr_init(piece_mgr_t *pm, size_t num_pieces,
     pm->block_cursor = calloc(num_pieces, sizeof(uint32_t));
     pm->bitfield = calloc(pm->bitfield_len, 1);
     pm->inflight = calloc(pm->inflight_len, 1);
+    pm->received = calloc(pm->inflight_len, 1);
 
     if (!pm->states || !pm->blocks_done || !pm->block_cursor ||
-        !pm->bitfield || !pm->inflight) {
+        !pm->bitfield || !pm->inflight || !pm->received) {
         piece_mgr_destroy(pm);
     }
 }
@@ -57,6 +58,16 @@ static void mark_complete(piece_mgr_t *pm, size_t index)
     pm->states[index] = PM_PIECE_COMPLETE;
     pm->num_complete++;
     bit_set(pm->bitfield, index);
+}
+
+static void mark_received(piece_mgr_t *pm, size_t index,
+                          uint32_t begin, uint32_t len)
+{
+    if (!pm || !pm->received || !len) return;
+    size_t first = begin / PM_BLOCK_SIZE;
+    size_t last = ((size_t)begin + len - 1) / PM_BLOCK_SIZE;
+    for (size_t b = first; b <= last; b++)
+        bit_set(pm->received, index * pm->blocks_per_piece + b);
 }
 
 int piece_mgr_restore(piece_mgr_t *pm, const unsigned char *bitfield,
@@ -77,6 +88,8 @@ int piece_mgr_restore(piece_mgr_t *pm, const unsigned char *bitfield,
         pm->states[i] = PM_PIECE_COMPLETE;
         pm->blocks_done[i] = (uint32_t)(
             (piece_mgr_piece_size(pm, i) + PM_BLOCK_SIZE - 1) / PM_BLOCK_SIZE);
+        for (uint32_t b = 0; b < pm->blocks_done[i]; b++)
+            bit_set(pm->received, i * pm->blocks_per_piece + b);
         pm->num_complete++;
     }
     return 0;
@@ -134,7 +147,8 @@ int piece_mgr_find_block(piece_mgr_t *pm, const unsigned char *peer_bf,
         for (size_t b = 0; b < blocks; b++) {
             size_t block = (start + b) % blocks;
             size_t bit = i * pm->blocks_per_piece + block;
-            if (bit_get(pm->inflight, bit)) continue;
+            if (bit_get(pm->inflight, bit) || bit_get(pm->received, bit))
+                continue;
             size_t offset = block * PM_BLOCK_SIZE;
             size_t remaining = size - offset;
             *index = (uint32_t)i;
@@ -142,12 +156,12 @@ int piece_mgr_find_block(piece_mgr_t *pm, const unsigned char *peer_bf,
             *len = (uint32_t)(remaining < PM_BLOCK_SIZE
                               ? remaining : PM_BLOCK_SIZE);
             pm->block_cursor[i] = block + 1;
-            pm->cursor = (uint32_t)((i + 1) % pm->num_pieces);
             found = 1;
             break;
         }
         if (found) return 0;
         pm->block_cursor[i] = 0;
+        pm->cursor = (uint32_t)((i + 1) % pm->num_pieces);
     }
     return -1;
 }
@@ -198,6 +212,7 @@ int piece_mgr_block(piece_mgr_t *pm, uint32_t index,
     if ((size_t)begin + len > size) return -1;
 
     piece_mgr_release(pm, index, begin, len);
+    mark_received(pm, index, begin, len);
     if (pm->states[index] == PM_PIECE_COMPLETE) return 0;
 
     size_t expected = (size_t)((size + PM_BLOCK_SIZE - 1) / PM_BLOCK_SIZE);
@@ -224,8 +239,11 @@ void piece_mgr_clear_piece(piece_mgr_t *pm, uint32_t index)
     if (!pm->inflight) return;
     size_t size = piece_mgr_piece_size(pm, index);
     size_t blocks = (size + PM_BLOCK_SIZE - 1) / PM_BLOCK_SIZE;
-    for (size_t b = 0; b < blocks; b++)
+    for (size_t b = 0; b < blocks; b++) {
         bit_clear(pm->inflight, (size_t)index * pm->blocks_per_piece + b);
+        if (pm->received)
+            bit_clear(pm->received, (size_t)index * pm->blocks_per_piece + b);
+    }
 }
 
 int piece_mgr_verify_all(piece_mgr_t *pm, piece_verify_cb cb, void *ctx)
@@ -241,6 +259,8 @@ int piece_mgr_verify_all(piece_mgr_t *pm, piece_verify_cb cb, void *ctx)
             mark_complete(pm, i);
             pm->blocks_done[i] = (uint32_t)(
                 (piece_mgr_piece_size(pm, i) + PM_BLOCK_SIZE - 1) / PM_BLOCK_SIZE);
+            for (uint32_t b = 0; b < pm->blocks_done[i]; b++)
+                bit_set(pm->received, i * pm->blocks_per_piece + b);
         }
     }
     return 0;
@@ -254,5 +274,6 @@ void piece_mgr_destroy(piece_mgr_t *pm)
     free(pm->block_cursor);
     free(pm->bitfield);
     free(pm->inflight);
+    free(pm->received);
     memset(pm, 0, sizeof(*pm));
 }
