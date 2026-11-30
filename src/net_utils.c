@@ -72,7 +72,7 @@ int net_tcp_connect(uint32_t addr, uint16_t port)
         FD_ZERO(&writefds);
         FD_SET(sock, &writefds);
         struct timeval tv;
-        tv.tv_sec = 3;
+        tv.tv_sec = 1;
         tv.tv_usec = 0;
         int ready = select(sock + 1, NULL, &writefds, NULL, &tv);
         if (ready <= 0) {

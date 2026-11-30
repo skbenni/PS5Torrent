@@ -31,7 +31,11 @@ static const char *extra_trackers[] = {
     "udp://23.157.120.14:6969/announce",
     "udp://109.201.134.183:80/announce",
     "udp://156.234.201.18:80/announce",
-    "udp://138.186.10.167:1337/announce"
+    "udp://138.186.10.167:1337/announce",
+    "udp://103.224.182.247:6969/announce",
+    "udp://13.224.68.75:1337/announce",
+    "udp://211.75.210.221:2710/announce",
+    "udp://104.21.57.182:2710/announce"
 };
 
 static void add_extra_trackers(torrent_t *t)
@@ -863,7 +867,7 @@ int torrent_mgr_tick(void)
         }
 
         if (mt->pending_count > 0 &&
-            now - mt->last_peer_connect >= 500) {
+            now - mt->last_peer_connect >= 250) {
             process_one_pending_peer(mt);
             mt->last_peer_connect = now;
         }
