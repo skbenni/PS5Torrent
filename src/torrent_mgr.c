@@ -527,7 +527,8 @@ static int announce_to_tracker(managed_torrent_t *mt)
                         ? mt->torrent->announce
                         : mt->torrent->announce_list[
                             url_index - (mt->torrent->announce ? 1u : 0u)];
-        if (!url || strncmp(url, "http://", 7) != 0) continue;
+        if (!url || (strncmp(url, "http://", 7) != 0 &&
+                     strncmp(url, "udp://", 6) != 0)) continue;
 
         tracker_response_t *tr = tracker_announce(url, &params);
         if (!tr) continue;
@@ -599,7 +600,7 @@ static int announce_to_tracker(managed_torrent_t *mt)
     }
     if (contacted == 0)
         snprintf(mt->error_msg, sizeof(mt->error_msg),
-                 "Nenhum tracker HTTP respondeu; HTTPS/UDP não suportados");
+                 "Nenhum tracker respondeu; tentando novamente");
     else if (peers_reported == 0)
         snprintf(mt->error_msg, sizeof(mt->error_msg),
                  "Trackers responderam sem peers; tentando novamente");
