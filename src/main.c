@@ -609,6 +609,11 @@ int main(void)
         /* Tick torrent manager */
         active = torrent_mgr_tick();
 
+        if (http_server_poll(0) < 0) {
+            ui_error("HTTP server error, shutting down...");
+            break;
+        }
+
 
         /* Print status every 5 seconds */
         if (now - last_status > 5000) {
