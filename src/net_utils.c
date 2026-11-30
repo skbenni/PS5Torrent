@@ -5,6 +5,7 @@
 #include <unistd.h>
 #include <fcntl.h>
 #include <sys/socket.h>
+#include <sys/select.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <arpa/inet.h>
@@ -55,11 +56,40 @@ int net_tcp_connect(uint32_t addr, uint16_t port)
     saddr.sin_addr.s_addr = addr;
     saddr.sin_port = htons(port);
 
-    if (connect(sock, (struct sockaddr *)&saddr, sizeof(saddr)) < 0) {
+    int flags = fcntl(sock, F_GETFL, 0);
+    if (flags < 0 || fcntl(sock, F_SETFL, flags | O_NONBLOCK) < 0) {
         close(sock);
         return -1;
     }
 
+    int rc = connect(sock, (struct sockaddr *)&saddr, sizeof(saddr));
+    if (rc < 0 && errno != EINPROGRESS) {
+        close(sock);
+        return -1;
+    }
+    if (rc < 0) {
+        fd_set writefds;
+        FD_ZERO(&writefds);
+        FD_SET(sock, &writefds);
+        struct timeval tv;
+        tv.tv_sec = 3;
+        tv.tv_usec = 0;
+        int ready = select(sock + 1, NULL, &writefds, NULL, &tv);
+        if (ready <= 0) {
+            close(sock);
+            return -1;
+        }
+        int so_error = 0;
+        socklen_t len = sizeof(so_error);
+        if (getsockopt(sock, SOL_SOCKET, SO_ERROR, &so_error, &len) < 0 ||
+            so_error != 0) {
+            close(sock);
+            return -1;
+        }
+    }
+
+    flags = fcntl(sock, F_GETFL, 0);
+    if (flags >= 0) fcntl(sock, F_SETFL, flags & ~O_NONBLOCK);
     return sock;
 }
 
