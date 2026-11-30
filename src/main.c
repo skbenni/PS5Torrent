@@ -614,19 +614,27 @@ int main(void)
     uint64_t last_status = 0;
     int running = 1;
     int active = 0;
+    int first_loop = 1;
 
     while (running) {
         uint64_t now = get_time_ms();
 
+        if (first_loop) startup_log("BEFORE_POLL");
         /* Poll HTTP server (short timeout while downloading) */
         int ret = http_server_poll(active > 0 ? 1 : 5);
+        if (first_loop) startup_log("AFTER_POLL=%d", ret);
         if (ret < 0) {
+            startup_log("POLL_ERROR=%d", ret);
             ui_error("HTTP server error, shutting down...");
             break;
         }
 
         /* Tick torrent manager */
         active = torrent_mgr_tick();
+        if (first_loop) {
+            startup_log("AFTER_TICK=%d", active);
+            first_loop = 0;
+        }
 
 
         /* Print status every 5 seconds */
