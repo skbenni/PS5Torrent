@@ -565,12 +565,14 @@ static void process_one_pending_peer(managed_torrent_t *mt)
     p->bitfield = malloc(bf_len ? bf_len : 1);
     peer_parser_init(&p->parser);
     if (p->bitfield) {
-        memset(p->bitfield, 0xFF, bf_len);
-        p->bitfield_len = bf_len;
+        memset(p->bitfield, 0, bf_len);
+        p->bitfield_len = 0;
     }
     peer_send_interested(sock);
     p->am_interested = 1;
     mt->active_peers++;
+    mt->error_type = TERR_NONE;
+    mt->error_msg[0] = '\0';
     if (slot >= mt->num_peers) mt->num_peers = slot + 1;
 }
 
@@ -731,6 +733,8 @@ static void process_peer(managed_torrent_t *mt, int peer_index)
     switch (ev.type) {
     case PEER_EV_UNCHOKE:
         p->choked = 0;
+        mt->error_type = TERR_NONE;
+        mt->error_msg[0] = '\0';
         if (!p->am_interested && peer_send_interested(p->sock) == 0)
             p->am_interested = 1;
         break;
@@ -924,7 +928,7 @@ void torrent_mgr_status_json(char *buf, size_t bufsz)
             ",\"state\":\"%s\",\"progress\":%.4f,"
             "\"size\":%llu,\"downloaded\":%llu,\"uploaded\":%llu,"
             "\"remaining\":%llu,\"speed_down\":%llu,\"speed_up\":%llu,"
-            "\"peers\":%d,\"active_peers\":%d,"
+            "\"peers\":%d,\"active_peers\":%d,\"pending_peers\":%d,"
             "\"pieces_done\":%zu,\"pieces_total\":%zu,"
             "\"peer_choked\":%d,\"peer_interested\":%d,"
             "\"active_requests\":%d,"
@@ -937,7 +941,7 @@ void torrent_mgr_status_json(char *buf, size_t bufsz)
             (unsigned long long)remaining,
             (unsigned long long)mt->speed_down,
             (unsigned long long)mt->speed_up,
-            mt->num_peers, mt->active_peers,
+            mt->num_peers, mt->active_peers, mt->pending_count,
             mt->piece_mgr.num_complete, mt->piece_mgr.num_pieces,
             peer_choked, peer_interested, active_requests,
             (unsigned long long)elapsed, mt->tracker_announces,
