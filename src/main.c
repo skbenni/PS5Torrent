@@ -516,9 +516,16 @@ int main(void)
 
     if (torrent_mgr_count() == 0) {
         char auto_save_path[512];
-        if (build_save_path(resume_dir(), auto_save_path,
-                            sizeof(auto_save_path)) == 0) {
-            int auto_idx = torrent_mgr_add_magnet(AUTO_MAGNET, auto_save_path);
+        const char *preferred_path = "/data/PS5Torrent/torrents/";
+        char *auto_path = NULL;
+        if (access(preferred_path, W_OK | X_OK) == 0) {
+            auto_path = (char *)preferred_path;
+        } else if (build_save_path(resume_dir(), auto_save_path,
+                                   sizeof(auto_save_path)) == 0) {
+            auto_path = auto_save_path;
+        }
+        if (auto_path) {
+            int auto_idx = torrent_mgr_add_magnet(AUTO_MAGNET, auto_path);
             if (auto_idx >= 0) torrent_mgr_start(auto_idx);
         }
     }
