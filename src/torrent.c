@@ -165,6 +165,15 @@ static int add_tracker(torrent_t *t, span_t url)
     return 0;
 }
 
+int torrent_add_tracker_url(torrent_t *t, const char *url)
+{
+    if (!t || !url || !*url) return -1;
+    span_t s;
+    s.p = (const unsigned char *)url;
+    s.end = s.p + strlen(url);
+    return add_tracker(t, s);
+}
+
 static int parse_trackers(torrent_t *t, span_t root)
 {
     span_t alist;

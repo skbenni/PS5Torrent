@@ -23,6 +23,24 @@
 static managed_torrent_t torrents[MAX_TORRENTS];
 static int num_torrents = 0;
 
+static const char *extra_trackers[] = {
+    "udp://explodie.org:6969/announce",
+    "udp://tracker-udp.gbitt.info:80/announce",
+    "udp://tracker1.bt.moack.co.kr:80/announce",
+    "udp://tracker.internetwarriors.net:1337/announce",
+    "udp://retracker.lanta-net.ru:2710/announce",
+    "http://tracker.openbittorrent.com:80/announce",
+    "http://bttracker.debian.org:6969/announce",
+    "http://tracker.yify-torrents.com/announce"
+};
+
+static void add_extra_trackers(torrent_t *t)
+{
+    if (!t) return;
+    for (size_t i = 0; i < sizeof(extra_trackers) / sizeof(extra_trackers[0]); i++)
+        torrent_add_tracker_url(t, extra_trackers[i]);
+}
+
 static int ensure_directory_tree(const char *path)
 {
     char current[512];
@@ -273,6 +291,7 @@ int torrent_mgr_add_magnet(const char *magnet_uri, const char *save_path)
             torrent_free(cached);
             continue;
         }
+        add_extra_trackers(cached);
         int idx = torrent_mgr_add(cached, save_path, 1, magnet_uri);
         if (idx < 0) torrent_free(cached);
         return idx;
@@ -318,6 +337,7 @@ int torrent_mgr_add_magnet(const char *magnet_uri, const char *save_path)
         tr_ptr = end;
     }
 
+    add_extra_trackers(t);
     int idx = torrent_mgr_add(t, save_path, 1, magnet_uri);
     if (idx < 0) {
         torrent_free(t);
@@ -808,13 +828,14 @@ int torrent_mgr_tick(void)
                  (uint64_t)mt->tracker_interval) ||
             (mt->active_peers == 0 &&
              now - mt->last_announce_time >= 10000) ||
-            now - mt->last_progress_time >= 30000) {
+            now - mt->last_progress_time >= 30000 ||
+            now - mt->last_announce_time >= 60000) {
             announce_to_tracker(mt);
             mt->last_announce_time = now;
         }
 
         if (mt->pending_count > 0 &&
-            now - mt->last_peer_connect >= 1000) {
+            now - mt->last_peer_connect >= 250) {
             process_one_pending_peer(mt);
             mt->last_peer_connect = now;
         }
