@@ -68,6 +68,9 @@ typedef struct {
     torrent_peer_t  *peers;
     int              num_peers;
     int              active_peers;
+    peer_addr_t      pending_peers[128];
+    int              pending_count;
+    uint64_t         last_peer_connect;
 
     uint64_t  downloaded;
     uint64_t  uploaded;

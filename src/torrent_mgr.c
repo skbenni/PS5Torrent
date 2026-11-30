@@ -388,6 +388,8 @@ int torrent_mgr_start(int index)
     mt->start_time = get_time_ms();
     mt->last_announce_time = 0;
     mt->next_tracker = 0;
+    mt->pending_count = 0;
+    mt->last_peer_connect = 0;
     mt->last_speed_calc = mt->start_time;
     mt->last_downloaded = mt->downloaded;
     mt->last_uploaded = mt->uploaded;
@@ -502,6 +504,76 @@ const char *torrent_mgr_error_str(torrent_error_t err)
     }
 }
 
+static void queue_peer(managed_torrent_t *mt, peer_addr_t addr)
+{
+    for (int i = 0; i < mt->num_peers; i++) {
+        torrent_peer_t *existing = &mt->peers[i];
+        if (existing->sock >= 0 && existing->addr.ip == addr.ip &&
+            existing->addr.port == addr.port)
+            return;
+    }
+    for (int i = 0; i < mt->pending_count; i++) {
+        if (mt->pending_peers[i].ip == addr.ip &&
+            mt->pending_peers[i].port == addr.port)
+            return;
+    }
+    if (mt->pending_count >= (int)(sizeof(mt->pending_peers) /
+                                  sizeof(mt->pending_peers[0])))
+        return;
+    mt->pending_peers[mt->pending_count++] = addr;
+}
+
+static void process_one_pending_peer(managed_torrent_t *mt)
+{
+    if (mt->pending_count <= 0) return;
+    peer_addr_t addr = mt->pending_peers[0];
+    memmove(mt->pending_peers, mt->pending_peers + 1,
+            (size_t)(mt->pending_count - 1) * sizeof(peer_addr_t));
+    mt->pending_count--;
+
+    int slot = -1;
+    for (int j = 0; j < MAX_PEERS_PER_TORRENT; j++) {
+        torrent_peer_t *existing = &mt->peers[j];
+        if (existing->sock >= 0 && existing->addr.ip == addr.ip &&
+            existing->addr.port == addr.port)
+            return;
+        if (slot < 0 && existing->sock < 0) slot = j;
+    }
+    if (slot < 0) return;
+
+    int sock = net_tcp_connect(addr.ip, ntohs(addr.port));
+    if (sock < 0) return;
+    net_set_timeout(sock, 2);
+
+    uint8_t remote_id[20];
+    if (peer_handshake(sock, mt->torrent->info_hash,
+                       mt->peer_id, remote_id) < 0) {
+        net_close(sock);
+        return;
+    }
+    net_tune_socket(sock);
+    net_set_nonblocking(sock);
+
+    torrent_peer_t *p = &mt->peers[slot];
+    free_peer(p);
+    memset(p, 0, sizeof(*p));
+    p->sock = sock;
+    p->addr = addr;
+    memcpy(p->peer_id, remote_id, 20);
+    p->choked = 1;
+    size_t bf_len = piece_mgr_bitfield_len(&mt->piece_mgr);
+    p->bitfield = malloc(bf_len ? bf_len : 1);
+    peer_parser_init(&p->parser);
+    if (p->bitfield) {
+        memset(p->bitfield, 0xFF, bf_len);
+        p->bitfield_len = bf_len;
+    }
+    peer_send_interested(sock);
+    p->am_interested = 1;
+    mt->active_peers++;
+    if (slot >= mt->num_peers) mt->num_peers = slot + 1;
+}
+
 static int announce_to_tracker(managed_torrent_t *mt)
 {
     if (!mt->torrent) return -1;
@@ -519,7 +591,6 @@ static int announce_to_tracker(managed_torrent_t *mt)
 
     int contacted = 0;
     int peers_reported = 0;
-    int attempted = 0;
     mt->tracker_announces++;
 
     size_t url_count = mt->torrent->announce_list_count +
@@ -544,57 +615,8 @@ static int announce_to_tracker(managed_torrent_t *mt)
         if (tr->interval > 60) mt->tracker_interval = tr->interval;
         peers_reported += tr->num_peers;
 
-        for (int i = 0; i < tr->num_peers && tr->peers && attempted < 8; i++) {
-            int slot = -1;
-            for (int j = 0; j < MAX_PEERS_PER_TORRENT; j++) {
-                torrent_peer_t *existing = &mt->peers[j];
-                if (existing->addr.ip == tr->peers[i].ip &&
-                    existing->addr.port == tr->peers[i].port) {
-                    if (existing->sock >= 0) {
-                        slot = -2;
-                        break;
-                    }
-                    slot = j;
-                    break;
-                }
-                if (slot < 0 && existing->sock < 0) slot = j;
-            }
-            if (slot == -2 || slot < 0) continue;
-
-            attempted++;
-            int sock = net_tcp_connect(tr->peers[i].ip,
-                                       ntohs(tr->peers[i].port));
-            if (sock < 0) continue;
-            net_set_timeout(sock, 2);
-
-            uint8_t remote_id[20];
-            if (peer_handshake(sock, mt->torrent->info_hash,
-                               mt->peer_id, remote_id) < 0) {
-                net_close(sock);
-                continue;
-            }
-            net_tune_socket(sock);
-            net_set_nonblocking(sock);
-
-            torrent_peer_t *p = &mt->peers[slot];
-            free_peer(p);
-            memset(p, 0, sizeof(*p));
-            p->sock = sock;
-            p->addr = tr->peers[i];
-            memcpy(p->peer_id, remote_id, 20);
-            p->choked = 1;
-            size_t bf_len = piece_mgr_bitfield_len(&mt->piece_mgr);
-            p->bitfield = malloc(bf_len ? bf_len : 1);
-            peer_parser_init(&p->parser);
-            if (p->bitfield) {
-                memset(p->bitfield, 0xFF, bf_len);
-                p->bitfield_len = bf_len;
-            }
-            peer_send_interested(sock);
-            p->am_interested = 1;
-            mt->active_peers++;
-            if (slot >= mt->num_peers) mt->num_peers = slot + 1;
-        }
+        for (int i = 0; i < tr->num_peers && tr->peers; i++)
+            queue_peer(mt, tr->peers[i]);
         tracker_response_free(tr);
         mt->next_tracker = (int)((url_index + 1) % url_count);
         break;
@@ -777,6 +799,12 @@ int torrent_mgr_tick(void)
              now - mt->last_announce_time >= 10000)) {
             announce_to_tracker(mt);
             mt->last_announce_time = now;
+        }
+
+        if (mt->pending_count > 0 &&
+            now - mt->last_peer_connect >= 1000) {
+            process_one_pending_peer(mt);
+            mt->last_peer_connect = now;
         }
 
         if (mt->peers && mt->num_peers > 0) {
