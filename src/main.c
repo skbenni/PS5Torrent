@@ -48,7 +48,7 @@
 static int etahen_jailbreak_active = 0;
 static uint16_t active_http_port = 12389;
 
-static void startup_log(const char *fmt, ...)
+void startup_log(const char *fmt, ...)
 {
     FILE *f = fopen("/data/PS5Torrent/ps5torrent_startup.log", "a");
     if (!f) return;
