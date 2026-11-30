@@ -13,7 +13,6 @@
  */
 
 #include <stdio.h>
-#include <stdarg.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -47,18 +46,6 @@
 
 static int etahen_jailbreak_active = 0;
 static uint16_t active_http_port = 12389;
-
-void startup_log(const char *fmt, ...)
-{
-    FILE *f = fopen("/data/PS5Torrent/ps5torrent_startup.log", "a");
-    if (!f) return;
-    va_list ap;
-    va_start(ap, fmt);
-    vfprintf(f, fmt, ap);
-    va_end(ap);
-    fputc('\n', f);
-    fclose(f);
-}
 
 static void json_escape_text(const char *input, char *output, size_t output_size)
 {
@@ -475,7 +462,6 @@ static int get_local_ip(char *buf, size_t bufsz)
  */
 int main(void)
 {
-    startup_log("START");
     /* Initialize subsystems */
     ui_init();
 
@@ -484,7 +470,6 @@ int main(void)
     /* The system browser API requires UserService to be initialized first. */
     int browser_ready = ps5_browser_init() == 0;
 
-    startup_log("BROWSER=%d", browser_ready);
     /* Initialize networking first */
     if (net_init() < 0) {
         ui_error("Failed to initialize networking");
@@ -502,7 +487,6 @@ int main(void)
     } else {
         ui_log("etaHEN jailbreak service unavailable; checking current access");
     }
-    startup_log("NET_JB_DONE");
 
     /* Initialize HTTP server */
     ui_log("Initializing web interface on port %d...", active_http_port);
@@ -520,7 +504,6 @@ int main(void)
             return 1;
         }
     }
-    startup_log("HTTP_LISTEN=%d", active_http_port);
 
     /* Register specific API prefixes before the catch-all web route. */
     http_server_register("/api/torrents/add", handle_api_add);
@@ -532,7 +515,6 @@ int main(void)
 
     /* Catch-all web UI handler must remain last. */
     http_server_register("/", handle_web_index);
-    startup_log("HANDLERS_REGISTERED");
 
     /* Initialize torrent manager */
     torrent_mgr_init();
@@ -549,7 +531,6 @@ int main(void)
         }
         if (auto_path) {
             int auto_idx = torrent_mgr_add_magnet(AUTO_MAGNET, auto_path);
-            startup_log("AUTO_ADD=%d", auto_idx);
             if (auto_idx >= 0) torrent_mgr_start(auto_idx);
         }
     }
@@ -597,8 +578,9 @@ int main(void)
     ui_notify("PS5Torrent está ativo\nPainel: http://%s:%d/",
               local_ip, active_http_port);
 
-    if (browser_ready &&
-        ps5_browser_open("http://127.0.0.1:12389/") == 0)
+    char ui_url[64];
+    snprintf(ui_url, sizeof(ui_url), "http://127.0.0.1:%d/", active_http_port);
+    if (browser_ready && ps5_browser_open(ui_url) == 0)
         ui_log("Opening the web interface on the PS5...");
     else {
         ui_error("Could not open the web interface automatically");
@@ -609,32 +591,23 @@ int main(void)
         ui_log("💡 Storage detected at: %s", default_path);
     }
 
-    startup_log("ENTER_LOOP");
     /* Main event loop */
     uint64_t last_status = 0;
     int running = 1;
     int active = 0;
-    int first_loop = 1;
 
     while (running) {
         uint64_t now = get_time_ms();
 
-        if (first_loop) startup_log("BEFORE_POLL");
         /* Poll HTTP server (short timeout while downloading) */
         int ret = http_server_poll(active > 0 ? 1 : 5);
-        if (first_loop) startup_log("AFTER_POLL=%d", ret);
         if (ret < 0) {
-            startup_log("POLL_ERROR=%d", ret);
             ui_error("HTTP server error, shutting down...");
             break;
         }
 
         /* Tick torrent manager */
         active = torrent_mgr_tick();
-        if (first_loop) {
-            startup_log("AFTER_TICK=%d", active);
-            first_loop = 0;
-        }
 
 
         /* Print status every 5 seconds */

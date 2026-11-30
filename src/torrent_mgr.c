@@ -1,6 +1,4 @@
 #include "torrent_mgr.h"
-
-extern void startup_log(const char *fmt, ...);
 #include "net_utils.h"
 #include "sha1.h"
 #include "http_server.h"
@@ -536,9 +534,7 @@ static int announce_to_tracker(managed_torrent_t *mt)
         if (!url || (strncmp(url, "http://", 7) != 0 &&
                      strncmp(url, "udp://", 6) != 0)) continue;
 
-        startup_log("TRACKER_BEFORE=%s", url);
         tracker_response_t *tr = tracker_announce(url, &params);
-        startup_log("TRACKER_AFTER=%p", (void *)tr);
         if (!tr) continue;
         contacted++;
         if (tr->failure_reason) {
@@ -566,7 +562,6 @@ static int announce_to_tracker(managed_torrent_t *mt)
             if (slot == -2 || slot < 0) continue;
 
             attempted++;
-            startup_log("PEER_ATTEMPT=%d/%d", attempted, tr->num_peers);
             int sock = net_tcp_connect(tr->peers[i].ip,
                                        ntohs(tr->peers[i].port));
             if (sock < 0) continue;
@@ -879,7 +874,18 @@ void torrent_mgr_status_json(char *buf, size_t bufsz)
         uint64_t remaining = mt->total_size > mt->downloaded
                            ? mt->total_size - mt->downloaded : 0;
         uint64_t elapsed = mt->start_time && now >= mt->start_time
-                         ? (now - mt->start_time) / 1000 : 0;
+                          ? (now - mt->start_time) / 1000 : 0;
+        int peer_choked = -1;
+        int peer_interested = 0;
+        int active_requests = 0;
+        for (int p = 0; p < mt->num_peers; p++) {
+            torrent_peer_t *peer = &mt->peers[p];
+            if (peer->sock < 0) continue;
+            peer_choked = peer->choked;
+            peer_interested = peer->am_interested;
+            for (int r = 0; r < PEER_MAX_REQUESTS; r++)
+                active_requests += peer->requests[r].active ? 1 : 0;
+        }
 
         json_writef(&writer,
             "{\"id\":%d,\"name\":", i);
@@ -892,6 +898,8 @@ void torrent_mgr_status_json(char *buf, size_t bufsz)
             "\"remaining\":%llu,\"speed_down\":%llu,\"speed_up\":%llu,"
             "\"peers\":%d,\"active_peers\":%d,"
             "\"pieces_done\":%zu,\"pieces_total\":%zu,"
+            "\"peer_choked\":%d,\"peer_interested\":%d,"
+            "\"active_requests\":%d,"
             "\"elapsed\":%llu,\"tracker_announces\":%d,"
             "\"is_magnet\":%s,\"resumed\":%s,\"save_path\":",
             state_str, (double)mt->progress,
@@ -903,6 +911,7 @@ void torrent_mgr_status_json(char *buf, size_t bufsz)
             (unsigned long long)mt->speed_up,
             mt->num_peers, mt->active_peers,
             mt->piece_mgr.num_complete, mt->piece_mgr.num_pieces,
+            peer_choked, peer_interested, active_requests,
             (unsigned long long)elapsed, mt->tracker_announces,
             mt->is_magnet ? "true" : "false",
             mt->resumed ? "true" : "false");
