@@ -36,6 +36,7 @@ typedef struct {
 torrent_t *torrent_parse(const unsigned char *data, size_t data_len);
 torrent_t *torrent_parse_file(const char *path);
 int torrent_read_file(const char *path, unsigned char **data, size_t *len);
+int torrent_add_tracker_url(torrent_t *torrent, const char *url);
 void torrent_info_hash_str(const torrent_t *torrent, char *buf);
 void torrent_free(torrent_t *torrent);
 
