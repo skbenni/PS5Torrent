@@ -12,8 +12,6 @@
 #include <arpa/inet.h>
 #include <time.h>
 
-extern void startup_log(const char *fmt, ...);
-
 /**
  * Parse HTTP response, extract headers and body.
  */
@@ -115,13 +113,8 @@ static tracker_response_t *tracker_announce_udp(const char *tracker_url,
     }
     if (port <= 0 || port > 65535) return NULL;
 
-    startup_log("UDP_RESOLVE=%s", host);
     uint32_t addr;
-    if (net_resolve(host, &addr) < 0) {
-        startup_log("UDP_RESOLVE_FAILED=%s", host);
-        return NULL;
-    }
-    startup_log("UDP_RESOLVED=%s", host);
+    if (net_resolve(host, &addr) < 0) return NULL;
 
     int sock = socket(AF_INET, SOCK_DGRAM, 0);
     if (sock < 0) return NULL;
@@ -146,7 +139,6 @@ static tracker_response_t *tracker_announce_udp(const char *tracker_url,
         return NULL;
     }
     int ready = wait_for_udp(sock, 2000);
-    startup_log("UDP_CONNECT_READY=%d", ready);
     if (ready <= 0) {
         net_close(sock);
         return NULL;
@@ -181,7 +173,6 @@ static tracker_response_t *tracker_announce_udp(const char *tracker_url,
         return NULL;
     }
     ready = wait_for_udp(sock, 2000);
-    startup_log("UDP_ANNOUNCE_READY=%d", ready);
     if (ready <= 0) {
         net_close(sock);
         return NULL;
