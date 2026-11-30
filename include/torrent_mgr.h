@@ -72,6 +72,12 @@ typedef struct {
     peer_addr_t      pending_peers[128];
     int              pending_count;
     uint64_t         last_peer_connect;
+    int              connect_fail;
+    int              handshake_fail;
+    int              peer_closed;
+    int              choke_timeouts;
+    int              blocks_ok;
+    int              blocks_bad;
 
     uint64_t  downloaded;
     uint64_t  uploaded;

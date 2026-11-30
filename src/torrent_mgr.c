@@ -435,6 +435,7 @@ static void close_peer(managed_torrent_t *mt, int idx)
     }
     net_close(p->sock);
     p->sock = -1;
+    mt->peer_closed++;
     free_peer(p);
     peer_parser_init(&p->parser);
     if (mt->active_peers > 0) mt->active_peers--;
@@ -566,13 +567,17 @@ static void process_one_pending_peer(managed_torrent_t *mt)
     if (slot < 0) return;
 
     int sock = net_tcp_connect(addr.ip, ntohs(addr.port));
-    if (sock < 0) return;
-    net_set_timeout(sock, 2);
+    if (sock < 0) {
+        mt->connect_fail++;
+        return;
+    }
+    net_set_timeout(sock, 5);
 
     uint8_t remote_id[20];
     if (peer_handshake(sock, mt->torrent->info_hash,
                        mt->peer_id, remote_id) < 0) {
         net_close(sock);
+        mt->handshake_fail++;
         return;
     }
     net_tune_socket(sock);
@@ -736,6 +741,9 @@ static void handle_piece(managed_torrent_t *mt, torrent_peer_t *p,
                         verify_piece, mt) == 0) {
         mt->downloaded += len;
         p->downloaded += len;
+        mt->blocks_ok++;
+    } else {
+        mt->blocks_bad++;
     }
     mt->dirty = 1;
 }
@@ -827,8 +835,10 @@ int torrent_mgr_tick(void)
         for (int j = 0; j < mt->num_peers; j++) {
             torrent_peer_t *p = &mt->peers[j];
             if (p->sock >= 0 && p->choked && p->choked_since &&
-                now - p->choked_since >= 30000)
+                now - p->choked_since >= 30000) {
+                mt->choke_timeouts++;
                 close_peer(mt, j);
+            }
         }
 
         if (elapsed >= 1000) {
@@ -853,7 +863,7 @@ int torrent_mgr_tick(void)
         }
 
         if (mt->pending_count > 0 &&
-            now - mt->last_peer_connect >= 250) {
+            now - mt->last_peer_connect >= 500) {
             process_one_pending_peer(mt);
             mt->last_peer_connect = now;
         }
@@ -986,6 +996,9 @@ void torrent_mgr_status_json(char *buf, size_t bufsz)
             "\"pieces_done\":%zu,\"pieces_total\":%zu,"
             "\"peer_choked\":%d,\"peer_interested\":%d,"
             "\"active_requests\":%d,"
+            "\"connect_fail\":%d,\"handshake_fail\":%d,"
+            "\"peer_closed\":%d,\"choke_timeouts\":%d,"
+            "\"blocks_ok\":%d,\"blocks_bad\":%d,"
             "\"elapsed\":%llu,\"tracker_announces\":%d,"
             "\"is_magnet\":%s,\"resumed\":%s,\"save_path\":",
             state_str, (double)mt->progress,
@@ -998,6 +1011,9 @@ void torrent_mgr_status_json(char *buf, size_t bufsz)
             mt->num_peers, mt->active_peers, mt->pending_count,
             mt->piece_mgr.num_complete, mt->piece_mgr.num_pieces,
             peer_choked, peer_interested, active_requests,
+            mt->connect_fail, mt->handshake_fail,
+            mt->peer_closed, mt->choke_timeouts,
+            mt->blocks_ok, mt->blocks_bad,
             (unsigned long long)elapsed, mt->tracker_announces,
             mt->is_magnet ? "true" : "false",
             mt->resumed ? "true" : "false");
