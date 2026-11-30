@@ -584,6 +584,7 @@ static void process_one_pending_peer(managed_torrent_t *mt)
     p->addr = addr;
     memcpy(p->peer_id, remote_id, 20);
     p->choked = 1;
+    p->choked_since = get_time_ms();
     size_t bf_len = piece_mgr_bitfield_len(&mt->piece_mgr);
     p->bitfield = malloc(bf_len ? bf_len : 1);
     peer_parser_init(&p->parser);
@@ -756,6 +757,7 @@ static void process_peer(managed_torrent_t *mt, int peer_index)
     switch (ev.type) {
     case PEER_EV_UNCHOKE:
         p->choked = 0;
+        p->choked_since = 0;
         mt->error_type = TERR_NONE;
         mt->error_msg[0] = '\0';
         if (!p->am_interested && peer_send_interested(p->sock) == 0)
@@ -763,6 +765,7 @@ static void process_peer(managed_torrent_t *mt, int peer_index)
         break;
     case PEER_EV_CHOKE:
         p->choked = 1;
+        p->choked_since = get_time_ms();
         for (int i = 0; i < PEER_MAX_REQUESTS; i++) {
             if (!p->requests[i].active) continue;
             piece_mgr_release(&mt->piece_mgr, p->requests[i].index,
@@ -813,6 +816,13 @@ int torrent_mgr_tick(void)
         if (mt->downloaded != mt->last_progress_downloaded) {
             mt->last_progress_downloaded = mt->downloaded;
             mt->last_progress_time = now;
+        }
+
+        for (int j = 0; j < mt->num_peers; j++) {
+            torrent_peer_t *p = &mt->peers[j];
+            if (p->sock >= 0 && p->choked && p->choked_since &&
+                now - p->choked_since >= 30000)
+                close_peer(mt, j);
         }
 
         if (elapsed >= 1000) {

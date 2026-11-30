@@ -35,6 +35,7 @@ typedef struct {
     peer_addr_t addr;
     uint8_t   peer_id[20];
     int       choked;
+    uint64_t  choked_since;
     int       am_interested;
     unsigned char *bitfield;
     size_t    bitfield_len;
