@@ -28,10 +28,10 @@ static const char *extra_trackers[] = {
     "udp://tracker-udp.gbitt.info:80/announce",
     "udp://tracker1.bt.moack.co.kr:80/announce",
     "udp://tracker.internetwarriors.net:1337/announce",
-    "udp://retracker.lanta-net.ru:2710/announce",
-    "http://tracker.openbittorrent.com:80/announce",
-    "http://bttracker.debian.org:6969/announce",
-    "http://tracker.yify-torrents.com/announce"
+    "udp://23.157.120.14:6969/announce",
+    "udp://109.201.134.183:80/announce",
+    "udp://156.234.201.18:80/announce",
+    "udp://138.186.10.167:1337/announce"
 };
 
 static void add_extra_trackers(torrent_t *t)
