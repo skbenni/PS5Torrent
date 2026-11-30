@@ -5,6 +5,11 @@
 #include <string.h>
 #include <stdio.h>
 #include <unistd.h>
+#include <errno.h>
+#include <sys/socket.h>
+#include <netinet/in.h>
+#include <arpa/inet.h>
+#include <time.h>
 
 /**
  * Parse HTTP response, extract headers and body.
@@ -43,10 +48,146 @@ static int parse_http_response(const unsigned char *resp, size_t resp_len,
     return 0;
 }
 
+static void put_be16(unsigned char *p, uint16_t v)
+{
+    p[0] = (unsigned char)(v >> 8);
+    p[1] = (unsigned char)v;
+}
+
+static void put_be32(unsigned char *p, uint32_t v)
+{
+    p[0] = (unsigned char)(v >> 24);
+    p[1] = (unsigned char)(v >> 16);
+    p[2] = (unsigned char)(v >> 8);
+    p[3] = (unsigned char)v;
+}
+
+static void put_be64(unsigned char *p, uint64_t v)
+{
+    put_be32(p, (uint32_t)(v >> 32));
+    put_be32(p + 4, (uint32_t)v);
+}
+
+static uint32_t get_be32(const unsigned char *p)
+{
+    return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) |
+           ((uint32_t)p[2] << 8) | (uint32_t)p[3];
+}
+
+static uint64_t get_be64(const unsigned char *p)
+{
+    return ((uint64_t)get_be32(p) << 32) | (uint64_t)get_be32(p + 4);
+}
+
+static tracker_response_t *tracker_announce_udp(const char *tracker_url,
+                                                 const tracker_params_t *params)
+{
+    const char *url = tracker_url + 6;
+    const char *path = strchr(url, '/');
+    if (!path) return NULL;
+
+    char host[256];
+    int port = 80;
+    const char *colon = memchr(url, ':', (size_t)(path - url));
+    size_t host_len = colon ? (size_t)(colon - url) : (size_t)(path - url);
+    if (!host_len || host_len >= sizeof(host)) return NULL;
+    memcpy(host, url, host_len);
+    host[host_len] = '\0';
+    if (colon) {
+        const char *p = colon + 1;
+        port = 0;
+        while (p < path && *p >= '0' && *p <= '9')
+            port = port * 10 + (*p++ - '0');
+    }
+    if (port <= 0 || port > 65535) return NULL;
+
+    uint32_t addr;
+    if (net_resolve(host, &addr) < 0) return NULL;
+
+    int sock = socket(AF_INET, SOCK_DGRAM, 0);
+    if (sock < 0) return NULL;
+    net_set_timeout(sock, 10);
+
+    struct sockaddr_in server;
+    memset(&server, 0, sizeof(server));
+    server.sin_family = AF_INET;
+    server.sin_port = htons((uint16_t)port);
+    server.sin_addr.s_addr = addr;
+
+    uint32_t tx = (uint32_t)time(NULL) ^ (uint32_t)(uintptr_t)params;
+    unsigned char connect_req[16];
+    put_be64(connect_req, 0x41727101980ULL);
+    put_be32(connect_req + 8, 0);
+    put_be32(connect_req + 12, tx);
+
+    unsigned char buf[2048];
+    if (sendto(sock, connect_req, sizeof(connect_req), 0,
+               (struct sockaddr *)&server, sizeof(server)) < 0) {
+        net_close(sock);
+        return NULL;
+    }
+    ssize_t n = recvfrom(sock, buf, sizeof(buf), 0, NULL, NULL);
+    if (n < 16 || get_be32(buf) != 0 || get_be32(buf + 4) != tx) {
+        net_close(sock);
+        return NULL;
+    }
+
+    uint64_t connection_id = get_be64(buf + 8);
+    uint32_t tx2 = tx + 1;
+    unsigned char announce_req[100];
+    memset(announce_req, 0, sizeof(announce_req));
+    put_be64(announce_req, connection_id);
+    put_be32(announce_req + 8, 1);
+    put_be32(announce_req + 12, tx2);
+    memcpy(announce_req + 16, params->info_hash, 20);
+    memcpy(announce_req + 36, params->peer_id, 20);
+    put_be64(announce_req + 56, params->downloaded);
+    put_be64(announce_req + 64, params->left);
+    put_be64(announce_req + 72, params->uploaded);
+    put_be32(announce_req + 80, 0);
+    put_be32(announce_req + 84, 0);
+    put_be32(announce_req + 88, 0);
+    put_be32(announce_req + 92, MAX_TRACKER_PEERS);
+    put_be16(announce_req + 96, params->port);
+
+    if (sendto(sock, announce_req, sizeof(announce_req), 0,
+               (struct sockaddr *)&server, sizeof(server)) < 0) {
+        net_close(sock);
+        return NULL;
+    }
+    n = recvfrom(sock, buf, sizeof(buf), 0, NULL, NULL);
+    net_close(sock);
+    if (n < 20 || get_be32(buf) != 1 || get_be32(buf + 4) != tx2) return NULL;
+
+    tracker_response_t *tr = calloc(1, sizeof(tracker_response_t));
+    if (!tr) return NULL;
+    tr->interval = (int)get_be32(buf + 8);
+    if (tr->interval < 60) tr->interval = 60;
+    tr->incomplete = (int)get_be32(buf + 12);
+    tr->complete = (int)get_be32(buf + 16);
+
+    size_t peer_bytes = (size_t)n - 20;
+    int num_peers = (int)(peer_bytes / 6);
+    if (num_peers > MAX_TRACKER_PEERS) num_peers = MAX_TRACKER_PEERS;
+    if (num_peers > 0) {
+        tr->peers = calloc((size_t)num_peers, sizeof(peer_addr_t));
+        if (tr->peers) {
+            tr->num_peers = num_peers;
+            for (int i = 0; i < num_peers; i++) {
+                memcpy(&tr->peers[i].ip, buf + 20 + (size_t)i * 6, 4);
+                memcpy(&tr->peers[i].port, buf + 24 + (size_t)i * 6, 2);
+            }
+        }
+    }
+    return tr;
+}
+
 tracker_response_t *tracker_announce(const char *tracker_url,
-                                     const tracker_params_t *params)
+                                      const tracker_params_t *params)
 {
     if (!tracker_url || !params) return NULL;
+    if (strncmp(tracker_url, "udp://", 6) == 0)
+        return tracker_announce_udp(tracker_url, params);
 
     /* Parse tracker URL: http://host:port/announce */
     const char *url = tracker_url;
