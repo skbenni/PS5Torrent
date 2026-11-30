@@ -7,6 +7,7 @@
 #include <unistd.h>
 #include <errno.h>
 #include <sys/socket.h>
+#include <sys/select.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>
 #include <time.h>
@@ -79,6 +80,17 @@ static uint64_t get_be64(const unsigned char *p)
     return ((uint64_t)get_be32(p) << 32) | (uint64_t)get_be32(p + 4);
 }
 
+static int wait_for_udp(int sock, int timeout_ms)
+{
+    fd_set rfds;
+    FD_ZERO(&rfds);
+    FD_SET(sock, &rfds);
+    struct timeval tv;
+    tv.tv_sec = timeout_ms / 1000;
+    tv.tv_usec = (timeout_ms % 1000) * 1000;
+    return select(sock + 1, &rfds, NULL, NULL, &tv);
+}
+
 static tracker_response_t *tracker_announce_udp(const char *tracker_url,
                                                  const tracker_params_t *params)
 {
@@ -126,6 +138,10 @@ static tracker_response_t *tracker_announce_udp(const char *tracker_url,
         net_close(sock);
         return NULL;
     }
+    if (wait_for_udp(sock, 2000) <= 0) {
+        net_close(sock);
+        return NULL;
+    }
     ssize_t n = recvfrom(sock, buf, sizeof(buf), 0, NULL, NULL);
     if (n < 16 || get_be32(buf) != 0 || get_be32(buf + 4) != tx) {
         net_close(sock);
@@ -152,6 +168,10 @@ static tracker_response_t *tracker_announce_udp(const char *tracker_url,
 
     if (sendto(sock, announce_req, sizeof(announce_req), 0,
                (struct sockaddr *)&server, sizeof(server)) < 0) {
+        net_close(sock);
+        return NULL;
+    }
+    if (wait_for_udp(sock, 2000) <= 0) {
         net_close(sock);
         return NULL;
     }

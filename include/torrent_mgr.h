@@ -74,6 +74,7 @@ typedef struct {
     uint64_t  total_size;
     int       tracker_announces;
     int       tracker_interval;
+    int       next_tracker;
     float     progress;
     uint64_t  speed_down;
     uint64_t  speed_up;

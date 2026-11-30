@@ -387,6 +387,7 @@ int torrent_mgr_start(int index)
     mt->state = TORRENT_DOWNLOADING;
     mt->start_time = get_time_ms();
     mt->last_announce_time = 0;
+    mt->next_tracker = 0;
     mt->last_speed_calc = mt->start_time;
     mt->last_downloaded = mt->downloaded;
     mt->last_uploaded = mt->uploaded;
@@ -518,11 +519,14 @@ static int announce_to_tracker(managed_torrent_t *mt)
 
     int contacted = 0;
     int peers_reported = 0;
+    int attempted = 0;
     mt->tracker_announces++;
 
     size_t url_count = mt->torrent->announce_list_count +
                        (mt->torrent->announce ? 1u : 0u);
-    for (size_t url_index = 0; url_index < url_count; url_index++) {
+    size_t start = (size_t)(mt->next_tracker % (int)url_count);
+    for (size_t k = 0; k < url_count; k++) {
+        size_t url_index = (start + k) % url_count;
         const char *url = url_index == 0 && mt->torrent->announce
                         ? mt->torrent->announce
                         : mt->torrent->announce_list[
@@ -540,7 +544,7 @@ static int announce_to_tracker(managed_torrent_t *mt)
         if (tr->interval > 60) mt->tracker_interval = tr->interval;
         peers_reported += tr->num_peers;
 
-        for (int i = 0; i < tr->num_peers && tr->peers; i++) {
+        for (int i = 0; i < tr->num_peers && tr->peers && attempted < 8; i++) {
             int slot = -1;
             for (int j = 0; j < MAX_PEERS_PER_TORRENT; j++) {
                 torrent_peer_t *existing = &mt->peers[j];
@@ -560,7 +564,8 @@ static int announce_to_tracker(managed_torrent_t *mt)
             int sock = net_tcp_connect(tr->peers[i].ip,
                                        ntohs(tr->peers[i].port));
             if (sock < 0) continue;
-            net_set_timeout(sock, TRACKER_TIMEOUT_SEC);
+            attempted++;
+            net_set_timeout(sock, 2);
 
             uint8_t remote_id[20];
             if (peer_handshake(sock, mt->torrent->info_hash,
@@ -591,6 +596,8 @@ static int announce_to_tracker(managed_torrent_t *mt)
             if (slot >= mt->num_peers) mt->num_peers = slot + 1;
         }
         tracker_response_free(tr);
+        mt->next_tracker = (int)((url_index + 1) % url_count);
+        break;
     }
 
     if (mt->active_peers > 0) {
