@@ -256,17 +256,26 @@ int torrent_mgr_add_magnet(const char *magnet_uri, const char *save_path)
         info_hash[i] = (unsigned char)strtol(byte, NULL, 16);
     }
 
-    const char *state_dir = resume_dir();
-    if (state_dir && state_dir[0]) {
+    const char *cache_dirs[] = {
+        resume_dir(),
+        "/data/PS5Torrent",
+        "/data/PS5Torrent/torrents",
+        "/data/pldmgr/payloads/local/ps5torrent"
+    };
+    for (size_t i = 0; i < sizeof(cache_dirs) / sizeof(cache_dirs[0]); i++) {
+        if (!cache_dirs[i] || !cache_dirs[i][0]) continue;
         char cached_path[600];
         snprintf(cached_path, sizeof(cached_path), "%s/%s.torrent",
-                 state_dir, hash_str);
+                 cache_dirs[i], hash_str);
         torrent_t *cached = torrent_parse_file(cached_path);
-        if (cached) {
-            int idx = torrent_mgr_add(cached, save_path, 1, magnet_uri);
-            if (idx < 0) torrent_free(cached);
-            return idx;
+        if (!cached) continue;
+        if (memcmp(cached->info_hash, info_hash, 20) != 0) {
+            torrent_free(cached);
+            continue;
         }
+        int idx = torrent_mgr_add(cached, save_path, 1, magnet_uri);
+        if (idx < 0) torrent_free(cached);
+        return idx;
     }
 
     char display_name[256] = {0};

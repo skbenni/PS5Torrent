@@ -58,14 +58,21 @@ void resume_init(void)
     };
 #endif
 
+    char readable_dir[512] = {0};
     for (size_t i = 0; i < sizeof(candidates) / sizeof(candidates[0]); i++) {
         if (!candidates[i][0]) continue;
         if (mkdir_portable(candidates[i]) < 0 && errno != EEXIST) continue;
-        if (access(candidates[i], W_OK | X_OK) != 0) continue;
-        strncpy(state_dir, candidates[i], sizeof(state_dir) - 1);
-        return;
+        if (access(candidates[i], W_OK | X_OK) == 0) {
+            strncpy(state_dir, candidates[i], sizeof(state_dir) - 1);
+            return;
+        }
+        if (!readable_dir[0] && access(candidates[i], R_OK | X_OK) == 0)
+            strncpy(readable_dir, candidates[i], sizeof(readable_dir) - 1);
     }
-    state_dir[0] = '\0';
+    if (readable_dir[0])
+        strncpy(state_dir, readable_dir, sizeof(state_dir) - 1);
+    else
+        state_dir[0] = '\0';
 }
 
 const char *resume_dir(void)
