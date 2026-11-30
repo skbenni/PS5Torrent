@@ -1,4 +1,6 @@
 #include "torrent_mgr.h"
+
+extern void startup_log(const char *fmt, ...);
 #include "net_utils.h"
 #include "sha1.h"
 #include "http_server.h"
@@ -534,7 +536,9 @@ static int announce_to_tracker(managed_torrent_t *mt)
         if (!url || (strncmp(url, "http://", 7) != 0 &&
                      strncmp(url, "udp://", 6) != 0)) continue;
 
+        startup_log("TRACKER_BEFORE=%s", url);
         tracker_response_t *tr = tracker_announce(url, &params);
+        startup_log("TRACKER_AFTER=%p", (void *)tr);
         if (!tr) continue;
         contacted++;
         if (tr->failure_reason) {
