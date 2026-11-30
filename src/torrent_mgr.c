@@ -565,10 +565,11 @@ static int announce_to_tracker(managed_torrent_t *mt)
             }
             if (slot == -2 || slot < 0) continue;
 
+            attempted++;
+            startup_log("PEER_ATTEMPT=%d/%d", attempted, tr->num_peers);
             int sock = net_tcp_connect(tr->peers[i].ip,
                                        ntohs(tr->peers[i].port));
             if (sock < 0) continue;
-            attempted++;
             net_set_timeout(sock, 2);
 
             uint8_t remote_id[20];
