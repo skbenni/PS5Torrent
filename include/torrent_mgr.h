@@ -83,6 +83,8 @@ typedef struct {
     uint64_t  speed_up;
 
     uint64_t  last_announce_time;
+    uint64_t  last_progress_time;
+    uint64_t  last_progress_downloaded;
     uint64_t  last_speed_calc;
     uint64_t  last_downloaded;
     uint64_t  last_uploaded;

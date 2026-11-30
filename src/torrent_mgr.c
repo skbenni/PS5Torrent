@@ -15,7 +15,7 @@
 #include <time.h>
 #include <stdarg.h>
 
-#define REQUEST_TIMEOUT_MS 30000
+#define REQUEST_TIMEOUT_MS 10000
 #define SAVE_INTERVAL_MS 10000
 #define VERIFY_CHUNK (64 * 1024)
 #define TRACKER_TIMEOUT_SEC 5
@@ -387,6 +387,8 @@ int torrent_mgr_start(int index)
     mt->state = TORRENT_DOWNLOADING;
     mt->start_time = get_time_ms();
     mt->last_announce_time = 0;
+    mt->last_progress_time = mt->start_time;
+    mt->last_progress_downloaded = 0;
     mt->next_tracker = 0;
     mt->pending_count = 0;
     mt->last_peer_connect = 0;
@@ -787,6 +789,11 @@ int torrent_mgr_tick(void)
 
         uint64_t elapsed = now > mt->last_speed_calc
                          ? now - mt->last_speed_calc : 0;
+        if (mt->downloaded != mt->last_progress_downloaded) {
+            mt->last_progress_downloaded = mt->downloaded;
+            mt->last_progress_time = now;
+        }
+
         if (elapsed >= 1000) {
             mt->speed_down = (mt->downloaded - mt->last_downloaded) * 1000 / elapsed;
             mt->speed_up = (mt->uploaded - mt->last_uploaded) * 1000 / elapsed;
@@ -800,7 +807,8 @@ int torrent_mgr_tick(void)
              (now - mt->last_announce_time) / 1000 >=
                  (uint64_t)mt->tracker_interval) ||
             (mt->active_peers == 0 &&
-             now - mt->last_announce_time >= 10000)) {
+             now - mt->last_announce_time >= 10000) ||
+            now - mt->last_progress_time >= 30000) {
             announce_to_tracker(mt);
             mt->last_announce_time = now;
         }
@@ -834,6 +842,13 @@ int torrent_mgr_tick(void)
                             process_peer(mt, p);
                     }
                 }
+            }
+        }
+
+        if (elapsed >= 1000) {
+            for (int p = 0; p < mt->num_peers; p++) {
+                if (mt->peers[p].sock >= 0)
+                    fill_pipeline(mt, &mt->peers[p]);
             }
         }
 
