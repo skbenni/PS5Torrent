@@ -53,6 +53,7 @@ void resume_init(void)
 #else
     static const char *candidates[] = {
         "/data/PS5Torrent",
+        "/data",
         "/mnt/usb0/PS5Torrent",
         "/tmp/PS5Torrent"
     };
