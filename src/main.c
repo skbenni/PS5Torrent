@@ -514,7 +514,7 @@ int main(void)
     /* Initialize torrent manager */
     torrent_mgr_init();
 
-    if (torrent_mgr_count() == 0) {
+    if (0 && torrent_mgr_count() == 0) {
         char auto_save_path[512];
         const char *preferred_path = "/data/PS5Torrent/torrents/";
         char *auto_path = NULL;
