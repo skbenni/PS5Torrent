@@ -45,6 +45,7 @@
 #define AUTO_MAGNET "magnet:?xt=urn:btih:f57bee597ea7a592222bea160535daba52af4c0f&xt=urn:btmh:1220b3b2cce914761fe56c4a04550923fdf2ea3d70e7cfa434bdaeb1adadf9822e30&dn=Grand.Theft.Auto.VI.PS5.PPSA38500(FPKG)&tr=udp://tracker.opentrackr.org:1337/announce&tr=udp://open.stealth.si:80/announce&tr=udp://tracker.torrent.eu.org:451/announce"
 
 static int etahen_jailbreak_active = 0;
+static uint16_t active_http_port = 12389;
 
 static void json_escape_text(const char *input, char *output, size_t output_size)
 {
@@ -488,16 +489,20 @@ int main(void)
     }
 
     /* Initialize HTTP server */
-    ui_log("Initializing web interface on port %d...", HTTP_PORT);
+    ui_log("Initializing web interface on port %d...", active_http_port);
 
-    if (http_server_init(HTTP_PORT) < 0) {
-        ui_error("Failed to start HTTP server on port %d", HTTP_PORT);
-        ui_error("Make sure port %d is not in use.", HTTP_PORT);
-        ui_notify("PS5Torrent não iniciou: a porta %d já está em uso.",
-                  HTTP_PORT);
-        net_cleanup();
-        ps5_browser_shutdown();
-        return 1;
+    if (http_server_init(active_http_port) < 0) {
+        active_http_port = 12390;
+        ui_log("Port 12389 busy; retrying on port %d", active_http_port);
+        if (http_server_init(active_http_port) < 0) {
+            ui_error("Failed to start HTTP server on port %d",
+                     active_http_port);
+            ui_notify("PS5Torrent não iniciou: a porta %d já está em uso.",
+                      active_http_port);
+            net_cleanup();
+            ps5_browser_shutdown();
+            return 1;
+        }
     }
 
     /* Register specific API prefixes before the catch-all web route. */
@@ -514,7 +519,7 @@ int main(void)
     /* Initialize torrent manager */
     torrent_mgr_init();
 
-    if (0 && torrent_mgr_count() == 0) {
+    if (torrent_mgr_count() == 0) {
         char auto_save_path[512];
         const char *preferred_path = "/data/PS5Torrent/torrents/";
         char *auto_path = NULL;
@@ -562,7 +567,7 @@ int main(void)
     ui_log("  🎮 PS5Torrent is running!");
     ui_log("  ");
     ui_log("  Open this URL in your browser:");
-    ui_log("  http://%s:%d/", local_ip, HTTP_PORT);
+    ui_log("  http://%s:%d/", local_ip, active_http_port);
     ui_log("  ");
     ui_log("  📥 Use the web UI to add torrents");
     ui_log("  💾 Save to USB/NVMe/internal storage");
@@ -571,14 +576,14 @@ int main(void)
     ui_log("Status: HTTP server active | Torrent engine ready");
 
     ui_notify("PS5Torrent está ativo\nPainel: http://%s:%d/",
-              local_ip, HTTP_PORT);
+              local_ip, active_http_port);
 
     if (browser_ready &&
         ps5_browser_open("http://127.0.0.1:12389/") == 0)
         ui_log("Opening the web interface on the PS5...");
     else {
         ui_error("Could not open the web interface automatically");
-        ui_notify("Abra o navegador em http://127.0.0.1:%d/", HTTP_PORT);
+        ui_notify("Abra o navegador em http://127.0.0.1:%d/", active_http_port);
     }
 
     if (default_path[0]) {
