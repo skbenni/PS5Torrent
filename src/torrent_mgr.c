@@ -160,7 +160,8 @@ static int load_torrent_state(managed_torrent_t *mt)
 
     mt->resumed = 1;
     piece_mgr_restore(&mt->piece_mgr, bitfield, bf_len);
-    mt->downloaded = downloaded_from_bitfield(mt);
+    uint64_t from_bitfield = downloaded_from_bitfield(mt);
+    mt->downloaded = downloaded > from_bitfield ? downloaded : from_bitfield;
     mt->uploaded = 0;
     return state;
 }
@@ -408,7 +409,7 @@ int torrent_mgr_start(int index)
     mt->start_time = get_time_ms();
     mt->last_announce_time = 0;
     mt->last_progress_time = mt->start_time;
-    mt->last_progress_downloaded = 0;
+    mt->last_progress_downloaded = mt->downloaded;
     mt->next_tracker = 0;
     mt->pending_count = 0;
     mt->last_peer_connect = 0;
@@ -823,13 +824,14 @@ int torrent_mgr_tick(void)
         }
 
         if (mt->last_announce_time == 0 ||
-            (mt->tracker_interval > 0 &&
-             (now - mt->last_announce_time) / 1000 >=
-                 (uint64_t)mt->tracker_interval) ||
-            (mt->active_peers == 0 &&
-             now - mt->last_announce_time >= 10000) ||
-            now - mt->last_progress_time >= 30000 ||
-            now - mt->last_announce_time >= 60000) {
+            (now - mt->last_announce_time >= 30000 &&
+             ((mt->tracker_interval > 0 &&
+               (now - mt->last_announce_time) / 1000 >=
+                   (uint64_t)mt->tracker_interval) ||
+              (mt->active_peers == 0 &&
+               now - mt->last_announce_time >= 10000) ||
+              now - mt->last_progress_time >= 30000 ||
+              now - mt->last_announce_time >= 60000))) {
             announce_to_tracker(mt);
             mt->last_announce_time = now;
         }
